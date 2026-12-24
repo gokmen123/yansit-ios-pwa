@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0e14" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Yansıt" />
+  <title>Yansıt — AirPlay &amp; TV</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <link rel="stylesheet" href="./styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js" defer></script>
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <img src="./icons/icon.svg" alt="Yansıt" />
+        <div>
+          <h1>Yansıt</h1>
+          <small>AirPlay &amp; Evrensel TV</small>
+        </div>
+      </div>
+      <button id="connPill" class="pill" type="button" title="Sunucu bağlantısı">
+        <span class="dot"></span>
+        <span id="connText">Bağlanıyor...</span>
+      </button>
+    </header>
+
+    <div id="lanBanner" class="banner hidden">
+      <div>
+        <strong>Ev Wi-Fi AirPlay Modu (Yerel)</strong>
+        <span>Samsung M70D / AirPlay TV'ye doğrudan yansıtmak için yerel bağlantıyı aç</span>
+      </div>
+      <a id="lanAirplayLink" class="btn-link btn-primary btn-sm" href="#">Yerel Aç</a>
+    </div>
+
+    <div id="settingsCard" class="card hidden">
+      <div class="now-playing">
+        <div>
+          <div class="title">İndirici Köprü Ayarları</div>
+          <div class="meta">Tailscale HTTPS veya yerel Wi-Fi adresi</div>
+        </div>
+        <button id="closeSettingsBtn" class="btn-sm" type="button">Kapat</button>
+      </div>
+      <div class="input-group">
+        <input id="apiBaseInput" type="url" placeholder="https://gokmen-lenovo.tail4d1e04.ts.net:8765" />
+        <button id="saveSettingsBtn" class="btn-primary btn-sm" type="button">Kaydet</button>
+      </div>
+      <div class="input-group">
+        <input id="pinInput" type="password" inputmode="numeric" placeholder="İsteğe bağlı PIN (gerekirse)" />
+        <button id="testConnBtn" class="btn-sm" type="button">Test Et</button>
+      </div>
+      <p id="settingsInfo" class="hint"></p>
+    </div>
+
+    <section class="card">
+      <div class="player-wrap">
+        <video id="player" controls playsinline webkit-playsinline x-webkit-airplay="allow" airplay="allow" preload="metadata"></video>
+      </div>
+      <div class="now-playing">
+        <div style="min-width:0">
+          <div id="nowTitle" class="title">Henüz video seçilmedi</div>
+          <div id="nowMeta" class="meta">Aşağıdan bir video seç veya link yapıştır</div>
+        </div>
+      </div>
+      <div class="btn-row">
+        <button id="airplayBtn" class="btn-primary" type="button">AirPlay ile Yansıt</button>
+        <button id="sendToTvBtn" class="btn-tv" type="button">TV Ekranına Gönder</button>
+        <a id="openTvPageBtn" class="btn-link btn-sm" href="./tv.html" target="_blank" rel="noopener">TV Ekranı</a>
+      </div>
+      <p id="airplayHint" class="hint hidden"></p>
+    </section>
+
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="videos" type="button">Videolarım</button>
+      <button class="tab" data-tab="resolve" type="button">Linkten</button>
+      <button class="tab" data-tab="direct" type="button">Direkt</button>
+      <button class="tab" data-tab="remote" type="button">TV Kumanda</button>
+    </nav>
+
+    <section id="panel-videos" class="card panel active">
+      <div class="input-group">
+        <input id="videoSearch" type="search" placeholder="İndirilen videolarda ara..." />
+        <button id="refreshVideosBtn" class="btn-sm" type="button">Yenile</button>
+      </div>
+      <div id="videoList" class="video-list">
+        <p class="hint">Videolar yükleniyor...</p>
+      </div>
+    </section>
+
+    <section id="panel-resolve" class="card panel">
+      <div class="input-group">
+        <input id="resolveUrlInput" type="url" placeholder="Dizi/film sitesi veya YouTube linki yapıştır..." />
+      </div>
+      <div class="btn-row">
+        <button id="resolveBtn" class="btn-primary" type="button">Çöz &amp; Hazırla</button>
+        <button id="resolveAndTvBtn" class="btn-tv" type="button">Çöz &amp; TV'ye Gönder</button>
+      </div>
+      <p id="resolveStatus" class="hint">İndirici bağlantısı üzerinden site linkleri çözülür ve TV/AirPlay uyumlu akışa çevrilir.</p>
+    </section>
+
+    <section id="panel-direct" class="card panel">
+      <div class="input-group">
+        <input id="directUrlInput" type="url" placeholder="Doğrudan .mp4 veya .m3u8 akış adresi..." />
+      </div>
+      <div class="btn-row" style="margin-bottom:12px">
+        <button id="playDirectBtn" class="btn-primary" type="button">Oynat / AirPlay</button>
+        <button id="sendDirectTvBtn" class="btn-tv" type="button">TV'ye Gönder</button>
+      </div>
+      <div style="border-top:1px solid var(--border); padding-top:12px;">
+        <label class="btn-link" style="cursor:pointer;">
+          Telefondan Video Seç (Yerel Oynat)
+          <input id="localFileInput" type="file" accept="video/*" class="hidden" />
+        </label>
+        <p class="hint">Doğrudan link ve yerel dosya modu bilgisayar kapalıyken bile çalışır.</p>
+      </div>
+    </section>
+
+    <section id="panel-remote" class="card panel">
+      <div class="now-playing">
+        <div>
+          <div class="title">Evrensel TV Ekranı Eşleştirme</div>
+          <div class="meta">TV tarayıcısında gösterilen 4 haneli kodu gir</div>
+        </div>
+        <span id="roomBadge" class="badge hidden">Bağlı</span>
+      </div>
+      <div class="input-group">
+        <input id="roomCodeInput" class="room-code-input" type="text" inputmode="numeric" maxlength="4" placeholder="0000" />
+        <button id="connectRoomBtn" class="btn-primary" type="button">Bağlan</button>
+        <button id="disconnectRoomBtn" class="btn-sm hidden" type="button">Ayır</button>
+      </div>
+      <p id="tvUrlHelp" class="hint">TV tarayıcısında aç: <strong id="tvUrlDisplay"></strong></p>
+
+      <div id="remoteBox" class="remote-box hidden">
+        <div class="now-playing">
+          <div style="min-width:0">
+            <div id="tvNowTitle" class="title">TV hazır — video bekleniyor</div>
+            <div id="tvNowState" class="meta">Duraklatıldı</div>
+          </div>
+        </div>
+        <div class="seek-row">
+          <span id="tvCurTime">0:00</span>
+          <input id="tvSeekSlider" type="range" min="0" max="100" value="0" />
+          <span id="tvDurTime">0:00</span>
+        </div>
+        <div class="remote-controls">
+          <button id="rmBackBtn" type="button">-10 sn</button>
+          <button id="rmPlayBtn" class="btn-primary" type="button">Oynat</button>
+          <button id="rmPauseBtn" type="button">Duraklat</button>
+          <button id="rmFwdBtn" type="button">+10 sn</button>
+        </div>
+        <div class="btn-row">
+          <button id="rmMuteBtn" class="btn-sm" type="button">Sesi Kapat/Aç</button>
+          <button id="rmStopBtn" class="btn-sm" type="button">Durdur</button>
+        </div>
+      </div>
+    </section>
+  </div>
+  <div id="toast" class="toast"></div>
+</body>
+</html>

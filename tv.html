@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#0b0e14" />
+  <title>Yansıt — TV Ekranı</title>
+  <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="./styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js" defer></script>
+  <script src="./qr.js" defer></script>
+  <script src="./tv.js" defer></script>
+</head>
+<body class="tv-mode">
+  <main id="waitingScreen" class="tv-shell">
+    <div class="tv-card">
+      <div class="tv-left">
+        <h1>Yansıt TV Ekranı</h1>
+        <p>Telefonundan <strong>Yansıt</strong> uygulamasını aç, aşağıdaki 4 haneli kodu gir veya QR kodu okut — videolar doğrudan bu ekranda başlar.</p>
+        <div class="tv-code-label">Oda Kodu</div>
+        <div id="tvCode" class="tv-code">----</div>
+        <div id="tvStatusText" class="tv-url">Köprüye bağlanılıyor...</div>
+      </div>
+      <div>
+        <div id="tvQr" class="tv-qr-box"></div>
+        <p class="hint" style="text-align:center; margin-top:12px;">Kamerayla okutunca otomatik eşleşir</p>
+      </div>
+    </div>
+  </main>
+
+  <section id="playerStage" class="tv-player-stage hidden">
+    <video id="tvVideo" controls playsinline preload="auto"></video>
+    <div id="tvHud" class="tv-hud">
+      <div>
+        <strong id="hudTitle">Video</strong>
+        <div id="hudSub" style="font-size:0.85rem; color:#94a3b8;">Oda ----</div>
+      </div>
+      <div id="hudAction" class="badge">Hazır</div>
+    </div>
+    <div id="playOverlay" class="tv-play-overlay hidden">
+      <button id="manualPlayBtn" class="btn-primary" type="button">Oynatmak için OK / Tıkla</button>
+      <p class="hint">TV tarayıcısı sesli otomatik oynatma için bir kez onay istiyor</p>
+    </div>
+  </section>
+</body>
+</html>
