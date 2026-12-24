@@ -12,6 +12,9 @@
     roomPoll: null,
     tvStatus: null,
     hls: null,
+    resolvedCandidates: [],
+    resolvedTitle: "",
+    pendingSharedUrl: "",
   };
 
   const $ = (id) => document.getElementById(id);
@@ -82,7 +85,7 @@
 
       if (info.lan_tv_url) {
         $("tvUrlDisplay").textContent = info.lan_tv_url + "  (veya bu sitenin /tv.html sayfası)";
-        $("openTvPageBtn").href = isLocalHttp ? "/tv" : "./tv.html";
+        $("openTvPageBtn").href = tvModeHref();
       }
       await loadVideos();
     } catch (e) {
@@ -90,6 +93,15 @@
       setConnUI(false, "PC Bağlı Değil");
       $("videoList").innerHTML = '<p class="hint">İndirici köprüsüne ulaşılamadı. Bilgisayarın ve Tailscale/Wi-Fi bağlantısının açık olduğundan emin ol. Direkt sekmesinden PC olmadan da video oynatabilirsin.</p>';
     }
+  }
+
+  function tvModeHref() {
+    return isLocalHttp ? "/tv" : "./tv.html";
+  }
+
+  function setupTvModeLinks() {
+    const href = tvModeHref();
+    ["tvModeBtn", "openTvPageBtn"].forEach((id) => { const el = $(id); if (el) el.href = href; });
   }
 
   async function loadVideos() {
@@ -117,7 +129,7 @@
       el.className = "video-item";
       const playUrl = apiUrl(v.stream_path);
       const lanUrl = v.lan_stream_url || playUrl;
-      const media = { title: v.title, url: playUrl, lan_url: lanUrl, stream_type: v.ext === ".m3u8" ? "hls" : "mp4" };
+      const media = { title: v.title, url: playUrl, lan_url: lanUrl, stream_type: v.ext === ".m3u8" ? "hls" : "mp4", resumeKey: "file:" + v.id };
 
       el.innerHTML = `
         <div class="v-title"></div>
@@ -125,6 +137,7 @@
           <span class="badge"></span>
           <span>${fmtBytes(v.size_bytes)}</span>
           <span>${v.ext.replace(".", "").toUpperCase()}</span>
+          ${resumeBadgeHtml(media.resumeKey)}
         </div>
         <div class="btn-row">
           <button class="btn-primary btn-sm" data-act="play" type="button">Oynat / AirPlay</button>
@@ -139,6 +152,113 @@
     }
   }
 
+  // ===== KALDIĞIN YERDEN DEVAM =====
+  const RESUME_STORE = "yansit_resume_v1";
+  let resumeLastSave = 0;
+  let pendingResume = null; // { key, time, applied, fallbackUsed }
+
+  function readResumeStore() {
+    try { return JSON.parse(localStorage.getItem(RESUME_STORE) || "{}") || {}; } catch { return {}; }
+  }
+  function writeResumeStore(obj) {
+    try { localStorage.setItem(RESUME_STORE, JSON.stringify(obj)); } catch {}
+  }
+  function getResume(key) {
+    if (!key) return null;
+    const e = readResumeStore()[key];
+    return e && Number(e.currentTime) > 5 ? e : null;
+  }
+  function clearResume(key) {
+    if (!key) return;
+    const st = readResumeStore();
+    if (st[key]) { delete st[key]; writeResumeStore(st); }
+  }
+  function resumeBadgeHtml(key) {
+    const e = getResume(key);
+    return e ? `<span class="resume-badge">Kaldığın yer: ${fmtTime(e.currentTime)}</span>` : "";
+  }
+  function saveResume(force) {
+    const m = state.currentMedia;
+    if (!m || !m.resumeKey || !pendingResume || pendingResume.key !== m.resumeKey) return;
+    if (!pendingResume.applied) return;
+    const t = player.currentTime || 0;
+    const d = Number.isFinite(player.duration) ? player.duration : 0;
+    if (player.ended || (d > 60 && d - t < 15)) {
+      clearResume(m.resumeKey);
+      return;
+    }
+    if (t <= 5) return;
+    const now = Date.now();
+    if (!force && now - resumeLastSave < 3000) return;
+    resumeLastSave = now;
+    const st = readResumeStore();
+    st[m.resumeKey] = { currentTime: Math.floor(t * 10) / 10, duration: Math.floor(d), updatedAt: now };
+    const keys = Object.keys(st);
+    if (keys.length > 300) {
+      keys.sort((a, b) => (st[a].updatedAt || 0) - (st[b].updatedAt || 0));
+      keys.slice(0, keys.length - 300).forEach((k) => delete st[k]);
+    }
+    writeResumeStore(st);
+  }
+  function updateRestartBtn() {
+    const btn = $("restartBtn");
+    if (!btn) return;
+    const m = state.currentMedia;
+    const show = !!(m && m.resumeKey && (getResume(m.resumeKey) || (pendingResume && pendingResume.resumed)));
+    btn.classList.toggle("hidden", !show);
+  }
+  function applyPendingResume(fromCanPlay) {
+    if (!pendingResume || pendingResume.applied) return;
+    const target = pendingResume.time;
+    if (!target) { pendingResume.applied = true; return; }
+    const d = player.duration;
+    if (Number.isFinite(d) && d > 0 && target >= d - 15) { pendingResume.applied = true; clearResume(pendingResume.key); return; }
+    try { player.currentTime = target; } catch {}
+    if (Math.abs((player.currentTime || 0) - target) < 2) {
+      pendingResume.applied = true;
+      pendingResume.resumed = true;
+      toast("Kaldığın yerden devam (" + fmtTime(target) + ")");
+      updateRestartBtn();
+    } else if (fromCanPlay) {
+      pendingResume.applied = true;
+      if ((player.currentTime || 0) > 5) pendingResume.resumed = true;
+    }
+  }
+  function prepareResume(media) {
+    const key = media && media.resumeKey;
+    const e = getResume(key);
+    pendingResume = { key: key || "", time: e ? Number(e.currentTime) : 0, applied: !e, fallbackUsed: false, resumed: false };
+    updateRestartBtn();
+  }
+
+  player.addEventListener("loadedmetadata", () => applyPendingResume(false));
+  player.addEventListener("canplay", () => {
+    if (pendingResume && !pendingResume.applied) {
+      pendingResume.fallbackUsed = true;
+      applyPendingResume(true);
+    }
+  });
+  player.addEventListener("seeked", () => {
+    if (pendingResume && !pendingResume.applied && pendingResume.time && Math.abs((player.currentTime || 0) - pendingResume.time) < 2) {
+      pendingResume.applied = true;
+      pendingResume.resumed = true;
+      toast("Kaldığın yerden devam (" + fmtTime(pendingResume.time) + ")");
+      updateRestartBtn();
+      return;
+    }
+    saveResume(true);
+  });
+  player.addEventListener("timeupdate", () => saveResume(false));
+  player.addEventListener("pause", () => saveResume(true));
+  player.addEventListener("ended", () => { if (state.currentMedia) clearResume(state.currentMedia.resumeKey); if (pendingResume) pendingResume.resumed = false; updateRestartBtn(); renderVideosSafe(); });
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") saveResume(true); });
+  window.addEventListener("pagehide", () => saveResume(true));
+  window.addEventListener("beforeunload", () => saveResume(true));
+
+  function renderVideosSafe() {
+    try { if (state.videos && state.videos.length) renderVideos(); } catch {}
+  }
+
   function destroyHls() {
     if (state.hls) {
       try { state.hls.destroy(); } catch {}
@@ -147,7 +267,9 @@
   }
 
   function loadInPlayer(media, autoPlay = true) {
+    saveResume(true);
     state.currentMedia = media;
+    prepareResume(media);
     $("nowTitle").textContent = media.title || "Video";
     $("nowMeta").textContent = media.stream_type === "hls" ? "HLS Akışı (.m3u8)" : "Video Akışı (.mp4)";
     destroyHls();
@@ -195,39 +317,105 @@
     }
   }
 
-  async function resolveLink(andSendToTv) {
-    const raw = ($("resolveUrlInput").value || "").trim();
-    if (!raw) { toast("Bir link yapıştır"); return; }
-    if (!state.info) { toast("Önce İndirici köprüsüne bağlan"); return; }
+  function setResolveBusy(busy, text) {
     const status = $("resolveStatus");
-    status.textContent = "Video akışı çözülüyor, birkaç saniye bekle...";
-    $("resolveBtn").disabled = true;
-    $("resolveAndTvBtn").disabled = true;
+    $("resolveSpinner").classList.toggle("hidden", !busy);
+    if (text) status.textContent = text;
+    $("resolveBtn").disabled = busy;
+    $("resolveAndTvBtn").disabled = busy;
+  }
+
+  function candidateMedia(c, title, idx) {
+    const src = state.resolvedSource || "";
+    return {
+      title: title || "Çözülen Video",
+      url: apiUrl(c.proxy_path),
+      lan_url: c.lan_proxy_url || apiUrl(c.proxy_path),
+      stream_type: c.stream_type || "mp4",
+      resumeKey: src ? "url:" + src + (idx ? "#akis" + (idx + 1) : "") : "",
+    };
+  }
+
+  function renderCandidates(list) {
+    const box = $("candidateBox");
+    const sel = $("candidateSelect");
+    sel.innerHTML = "";
+    if (!list || list.length < 2) { box.classList.add("hidden"); return; }
+    list.forEach((c, i) => {
+      const o = document.createElement("option");
+      o.value = String(i);
+      o.textContent = (i + 1) + ". " + (c.label || (c.stream_type || "mp4").toUpperCase());
+      sel.appendChild(o);
+    });
+    sel.value = "0";
+    box.classList.remove("hidden");
+  }
+
+  async function resolveLink(andSendToTv) {
+    let raw = ($("resolveUrlInput").value || "").trim();
+    const m = raw.match(/https?:\/\/[^\s]+/i);
+    if (m) raw = m[0];
+    if (!raw) { toast("Bir link yapıştır"); return; }
+    $("resolveUrlInput").value = raw;
+    if (!state.info) {
+      await checkConnection();
+      if (!state.info) { toast("Önce İndirici köprüsüne bağlan"); return; }
+    }
+    setResolveBusy(true, "Video akışı bulunuyor (gömülü oynatıcılar dahil)...");
+    $("resolveActions").classList.add("hidden");
+    $("candidateBox").classList.add("hidden");
+    const started = Date.now();
+    const tick = setInterval(() => {
+      const sec = Math.round((Date.now() - started) / 1000);
+      if (sec >= 6) $("resolveStatus").textContent = "Video akışı bulunuyor (gömülü oynatıcılar dahil)... " + sec + " sn";
+    }, 1000);
     try {
       const res = await apiFetch("/api/cast/resolve", {
         method: "POST",
         body: JSON.stringify({ url: raw }),
       });
-      const media = {
-        title: res.title || "Çözülen Video",
-        url: apiUrl(res.proxy_path),
-        lan_url: res.lan_proxy_url || apiUrl(res.proxy_path),
-        stream_type: res.stream_type || "mp4",
-      };
-      status.textContent = `Hazır: ${media.title} (${media.stream_type.toUpperCase()})`;
+      const cands = (res.candidates && res.candidates.length) ? res.candidates : [res];
+      state.resolvedCandidates = cands;
+      state.resolvedTitle = res.title || "Çözülen Video";
+      state.resolvedSource = raw;
+      const media = candidateMedia(cands[0], state.resolvedTitle, 0);
+      const stageText = { direct: "doğrudan akış", "yt-dlp": "site çözücü", browser: "gömülü oynatıcı yakalandı" }[res.stage] || "";
+      const extra = cands.length > 1 ? " • " + cands.length + " akış" : "";
+      setResolveBusy(false, "Hazır: " + media.title + " (" + media.stream_type.toUpperCase() + (stageText ? " • " + stageText : "") + extra + ")");
+      renderCandidates(cands);
+      $("resolveActions").classList.remove("hidden");
       loadInPlayer(media, !andSendToTv);
       if (andSendToTv) {
         await sendMediaToTv(media);
       } else {
-        toast("Video hazır — AirPlay veya TV'ye gönderebilirsin");
+        toast("Video hazır — Oynat veya AirPlay ile TV'ye Yansıt");
       }
     } catch (e) {
-      status.textContent = "Çözülemedi: " + e.message;
+      setResolveBusy(false, "Çözülemedi: " + e.message);
       toast("Link çözülemedi");
     } finally {
+      clearInterval(tick);
+      $("resolveSpinner").classList.add("hidden");
       $("resolveBtn").disabled = false;
       $("resolveAndTvBtn").disabled = false;
     }
+  }
+
+  function handleSharedUrl() {
+    const params = new URLSearchParams(location.search);
+    let shared = (params.get("url") || params.get("text") || params.get("link") || "").trim();
+    const m = shared.match(/https?:\/\/[^\s]+/i);
+    if (!m) return;
+    shared = m[0];
+    state.pendingSharedUrl = shared;
+    switchTab("resolve");
+    $("resolveUrlInput").value = shared;
+    try {
+      params.delete("url"); params.delete("text"); params.delete("link");
+      const q = params.toString();
+      history.replaceState(null, "", location.pathname + (q ? "?" + q : "") + location.hash);
+    } catch {}
+    resolveLink(false);
   }
 
   // ===== TV ROOM REMOTE =====
@@ -343,17 +531,45 @@
   $("testConnBtn").addEventListener("click", checkConnection);
 
   $("airplayBtn").addEventListener("click", triggerAirPlay);
+  $("restartBtn").addEventListener("click", () => {
+    const m = state.currentMedia;
+    if (!m) return;
+    if (pendingResume) { pendingResume.applied = true; pendingResume.resumed = false; pendingResume.time = 0; }
+    clearResume(m.resumeKey);
+    try { player.currentTime = 0; } catch {}
+    player.play().catch(() => {});
+    $("restartBtn").classList.add("hidden");
+    renderVideosSafe();
+    toast("Baştan başlatıldı");
+  });
   $("sendToTvBtn").addEventListener("click", () => sendMediaToTv(state.currentMedia));
   $("refreshVideosBtn").addEventListener("click", loadVideos);
   $("videoSearch").addEventListener("input", renderVideos);
 
   $("resolveBtn").addEventListener("click", () => resolveLink(false));
   $("resolveAndTvBtn").addEventListener("click", () => resolveLink(true));
+  $("resolveUrlInput").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); resolveLink(false); } });
+  $("resolvePlayBtn").addEventListener("click", () => {
+    if (!state.currentMedia) { toast("Önce bir link çöz"); return; }
+    player.play().catch(() => toast("Oynatmak için video üzerindeki ▶ tuşuna dokun"));
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+  $("resolveAirplayBtn").addEventListener("click", () => {
+    if (state.currentMedia && player.paused) player.play().catch(() => {});
+    triggerAirPlay();
+  });
+  $("candidateSelect").addEventListener("change", (e) => {
+    const i = Number(e.target.value || 0);
+    const c = state.resolvedCandidates[i];
+    if (!c) return;
+    loadInPlayer(candidateMedia(c, state.resolvedTitle, i), true);
+    toast("Akış değiştirildi: " + (c.label || (i + 1)));
+  });
 
   $("playDirectBtn").addEventListener("click", () => {
     const u = ($("directUrlInput").value || "").trim();
     if (!u) { toast("Bir akış linki gir"); return; }
-    loadInPlayer({ title: "Doğrudan Akış", url: u, lan_url: u, stream_type: /\.m3u8/i.test(u) ? "hls" : "mp4" }, true);
+    loadInPlayer({ title: "Doğrudan Akış", url: u, lan_url: u, stream_type: /\.m3u8/i.test(u) ? "hls" : "mp4", resumeKey: "url:" + u }, true);
   });
   $("sendDirectTvBtn").addEventListener("click", () => {
     const u = ($("directUrlInput").value || "").trim();
@@ -364,7 +580,7 @@
     const f = ev.target.files && ev.target.files[0];
     if (!f) return;
     const blobUrl = URL.createObjectURL(f);
-    loadInPlayer({ title: f.name, url: blobUrl, lan_url: blobUrl, stream_type: "mp4" }, true);
+    loadInPlayer({ title: f.name, url: blobUrl, lan_url: blobUrl, stream_type: "mp4", resumeKey: "local:" + f.name + ":" + f.size }, true);
     toast("Yerel video yüklendi");
   });
 
@@ -415,5 +631,6 @@
     navigator.serviceWorker.register("./sw.js").catch(() => {});
   }
 
-  checkConnection();
+  setupTvModeLinks();
+  checkConnection().then(() => handleSharedUrl());
 })();

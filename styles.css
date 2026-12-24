@@ -489,3 +489,39 @@ body.tv-mode {
   .tv-code { font-size: 3rem; }
   .tv-qr-box { width: 200px; height: 200px; }
 }
+
+/* v2: TV Modu, çözme durumu, akış seçimi */
+.topbar-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.tv-mode-btn { white-space: nowrap; padding: 7px 12px; font-size: 0.8rem; }
+.status-row { display: flex; align-items: flex-start; gap: 8px; margin-top: 10px; }
+.status-row .hint { margin: 0; }
+.spinner {
+  flex: 0 0 auto;
+  width: 16px; height: 16px; margin-top: 2px;
+  border-radius: 50%;
+  border: 2px solid rgba(148, 163, 184, 0.35);
+  border-top-color: #38bdf8;
+  animation: yansit-spin 0.8s linear infinite;
+}
+@keyframes yansit-spin { to { transform: rotate(360deg); } }
+.candidate-box { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; }
+.candidate-box label { font-size: 0.78rem; color: var(--muted); }
+.candidate-box select {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+}
+#resolveActions { margin-top: 12px; }
+
+.resume-badge {
+  font-size: 0.72rem;
+  color: #bae6fd;
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  border-radius: 999px;
+  padding: 1px 8px;
+}

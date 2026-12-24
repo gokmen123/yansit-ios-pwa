@@ -25,10 +25,13 @@
           <small>AirPlay &amp; Evrensel TV</small>
         </div>
       </div>
+      <div class="topbar-actions">
+      <a id="tvModeBtn" class="btn-tv btn-sm tv-mode-btn" href="./tv.html" title="TV Modu: TV tarayıcısında açılan 4 haneli kodlu ekran">📺 TV Modu</a>
       <button id="connPill" class="pill" type="button" title="Sunucu bağlantısı">
         <span class="dot"></span>
         <span id="connText">Bağlanıyor...</span>
       </button>
+      </div>
     </header>
 
     <div id="lanBanner" class="banner hidden">
@@ -69,6 +72,7 @@
         </div>
       </div>
       <div class="btn-row">
+        <button id="restartBtn" class="btn-sm hidden" type="button" title="Kayıtlı yeri sil ve 0:00'dan başlat">⏮ Baştan</button>
         <button id="airplayBtn" class="btn-primary" type="button">AirPlay ile Yansıt</button>
         <button id="sendToTvBtn" class="btn-tv" type="button">TV Ekranına Gönder</button>
         <a id="openTvPageBtn" class="btn-link btn-sm" href="./tv.html" target="_blank" rel="noopener">TV Ekranı</a>
@@ -78,7 +82,7 @@
 
     <nav class="tabs" role="tablist">
       <button class="tab active" data-tab="videos" type="button">Videolarım</button>
-      <button class="tab" data-tab="resolve" type="button">Linkten</button>
+      <button class="tab" data-tab="resolve" type="button">Linkten Yansıt</button>
       <button class="tab" data-tab="direct" type="button">Direkt</button>
       <button class="tab" data-tab="remote" type="button">TV Kumanda</button>
     </nav>
@@ -101,7 +105,18 @@
         <button id="resolveBtn" class="btn-primary" type="button">Çöz &amp; Hazırla</button>
         <button id="resolveAndTvBtn" class="btn-tv" type="button">Çöz &amp; TV'ye Gönder</button>
       </div>
-      <p id="resolveStatus" class="hint">İndirici bağlantısı üzerinden site linkleri çözülür ve TV/AirPlay uyumlu akışa çevrilir.</p>
+      <div id="resolveStatusRow" class="status-row">
+        <span id="resolveSpinner" class="spinner hidden" aria-hidden="true"></span>
+        <p id="resolveStatus" class="hint">İndirici bağlantısı üzerinden site linkleri çözülür ve TV/AirPlay uyumlu akışa çevrilir. Safari'de Paylaş → Yansıt kısayoluyla gelen linkler otomatik çözülür.</p>
+      </div>
+      <div id="candidateBox" class="candidate-box hidden">
+        <label for="candidateSelect">Bulunan akışlar</label>
+        <select id="candidateSelect"></select>
+      </div>
+      <div id="resolveActions" class="btn-row hidden">
+        <button id="resolvePlayBtn" class="btn-primary" type="button">▶ Oynat</button>
+        <button id="resolveAirplayBtn" class="btn-primary" type="button">AirPlay ile TV'ye Yansıt</button>
+      </div>
     </section>
 
     <section id="panel-direct" class="card panel">
