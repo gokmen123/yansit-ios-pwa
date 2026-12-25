@@ -1,4 +1,4 @@
-const CACHE = "yansit-pwa-v3";
+const CACHE = "yansit-pwa-v4";
 const ASSETS = ["./", "./index.html", "./tv.html", "./styles.css", "./app.js", "./tv.js", "./qr.js", "./manifest.json", "./icons/icon.svg"];
 
 self.addEventListener("install", (e) => {

@@ -272,6 +272,8 @@
     prepareResume(media);
     $("nowTitle").textContent = media.title || "Video";
     $("nowMeta").textContent = media.stream_type === "hls" ? "HLS Akışı (.m3u8)" : "Video Akışı (.mp4)";
+    ensurePipAllowed();
+    updateMediaSessionMetadata();
     destroyHls();
 
     const isHls = media.stream_type === "hls" || /\.m3u8(\?|$)/i.test(media.url);
@@ -508,6 +510,182 @@
     document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.dataset.tab === name));
     document.querySelectorAll(".panel").forEach((p) => p.classList.toggle("active", p.id === "panel-" + name));
   }
+
+  // ===== KÜÇÜK PENCERE (PiP) + KİLİT EKRANI / ARKA PLAN KONTROLLERİ =====
+  const btnPip = $("btnPip");
+
+  function isStandalonePwa() {
+    try {
+      return window.navigator.standalone === true || (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches);
+    } catch { return false; }
+  }
+
+  function pipIsActive() {
+    try {
+      if (typeof player.webkitPresentationMode === "string" && player.webkitPresentationMode === "picture-in-picture") return true;
+    } catch {}
+    try { return !!document.pictureInPictureElement && document.pictureInPictureElement === player; } catch { return false; }
+  }
+
+  function updatePipButton() {
+    if (!btnPip) return;
+    const on = pipIsActive();
+    btnPip.classList.toggle("active", on);
+    btnPip.setAttribute("aria-pressed", on ? "true" : "false");
+    btnPip.textContent = on ? "⧉ Küçük Pencere Açık" : "⧉ Küçük Pencere";
+  }
+
+  function hasLoadedVideo() {
+    return !!(state.currentMedia || player.currentSrc || player.src);
+  }
+
+  function ensurePipAllowed() {
+    try { player.disablePictureInPicture = false; } catch {}
+    try { player.removeAttribute("disablepictureinpicture"); } catch {}
+    try { player.setAttribute("playsinline", ""); player.setAttribute("webkit-playsinline", ""); } catch {}
+  }
+
+  function togglePip() {
+    if (!hasLoadedVideo()) { toast("Önce oynatılacak bir video seç"); return; }
+    ensurePipAllowed();
+
+    // iOS Safari / WebKit
+    if (typeof player.webkitSetPresentationMode === "function") {
+      if (player.webkitPresentationMode === "picture-in-picture") {
+        try { player.webkitSetPresentationMode("inline"); } catch (e) { toast("Küçük pencere kapatılamadı"); }
+        updatePipButton();
+        return;
+      }
+      let supported = true;
+      try {
+        if (typeof player.webkitSupportsPresentationMode === "function") supported = !!player.webkitSupportsPresentationMode("picture-in-picture");
+      } catch {}
+      if (!supported) {
+        if (typeof player.webkitEnterFullscreen === "function") {
+          if (player.paused) player.play().catch(() => {});
+          try { player.webkitEnterFullscreen(); } catch {}
+          toast(isStandalonePwa()
+            ? "Ana ekran uygulamasında küçük pencere açılamadı; video tam ekrana alındı. Tam ekrandayken aşağı kaydırarak dene."
+            : "Küçük pencere şu an kullanılamıyor; video tam ekrana alındı.");
+        } else {
+          toast("Bu görünümde küçük pencere desteklenmiyor");
+        }
+        return;
+      }
+      // iOS küçük pencereyi yalnızca oynayan videoda açık tutar
+      if (player.paused) player.play().catch(() => {});
+      try {
+        player.webkitSetPresentationMode("picture-in-picture");
+      } catch (e) {
+        toast("Küçük pencere açılamadı: " + (e && e.message ? e.message : e));
+      }
+      setTimeout(updatePipButton, 300);
+      return;
+    }
+
+    // Standart PiP (Chrome, Edge, Android, masaüstü Safari)
+    if (document.pictureInPictureEnabled && typeof player.requestPictureInPicture === "function") {
+      if (document.pictureInPictureElement) {
+        document.exitPictureInPicture().catch(() => {});
+      } else {
+        if (player.paused) player.play().catch(() => {});
+        player.requestPictureInPicture().then(updatePipButton).catch(() => toast("Küçük pencere açılamadı"));
+      }
+      return;
+    }
+
+    if (typeof player.webkitEnterFullscreen === "function") {
+      try { player.webkitEnterFullscreen(); } catch {}
+      toast("Bu tarayıcı küçük pencereyi desteklemiyor; video tam ekrana alındı");
+      return;
+    }
+    toast("Bu tarayıcı küçük pencereyi (PiP) desteklemiyor");
+  }
+
+  if (btnPip) btnPip.addEventListener("click", togglePip);
+  player.addEventListener("webkitpresentationmodechanged", updatePipButton);
+  player.addEventListener("enterpictureinpicture", updatePipButton);
+  player.addEventListener("leavepictureinpicture", updatePipButton);
+  ensurePipAllowed();
+
+  // --- MediaSession: kilit ekranı / kontrol merkezi ---
+  function msSupported() { return "mediaSession" in navigator; }
+
+  function updateMediaSessionMetadata() {
+    if (!msSupported() || typeof window.MediaMetadata !== "function") return;
+    const m = state.currentMedia;
+    const title = (m && m.title) || ($("nowTitle") && $("nowTitle").textContent) || "Yansıt";
+    const art = (p, size) => ({ src: new URL(p, location.href).href, sizes: size, type: "image/png" });
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: title || "Yansıt",
+        artist: "Yansıt",
+        album: "Canlı / Yerel Akış",
+        artwork: [art("./icons/icon-192.png", "192x192"), art("./icons/icon-512.png", "512x512")],
+      });
+    } catch {}
+  }
+
+  function setMsPlaybackState(s) {
+    if (!msSupported()) return;
+    try { navigator.mediaSession.playbackState = s; } catch {}
+  }
+
+  let msLastPos = 0;
+  function updateMsPosition(force) {
+    if (!msSupported() || typeof navigator.mediaSession.setPositionState !== "function") return;
+    const now = Date.now();
+    if (!force && now - msLastPos < 1000) return;
+    msLastPos = now;
+    const d = player.duration;
+    const t = player.currentTime || 0;
+    if (!Number.isFinite(d) || d <= 0 || !Number.isFinite(t) || t < 0 || t > d) return;
+    let rate = Number(player.playbackRate);
+    if (!Number.isFinite(rate) || rate === 0) rate = 1;
+    try {
+      navigator.mediaSession.setPositionState({ duration: d, playbackRate: rate, position: t });
+    } catch {}
+  }
+
+  function msSeekBy(delta) {
+    const d = player.duration;
+    let next = (player.currentTime || 0) + delta;
+    if (next < 0) next = 0;
+    if (Number.isFinite(d) && d > 0 && next > d) next = d;
+    try { player.currentTime = next; } catch {}
+    updateMsPosition(true);
+  }
+
+  function setupMediaSession() {
+    if (!msSupported() || typeof navigator.mediaSession.setActionHandler !== "function") return;
+    const set = (action, handler) => {
+      try { navigator.mediaSession.setActionHandler(action, handler); } catch {}
+    };
+    set("play", () => { player.play().catch(() => {}); });
+    set("pause", () => { try { player.pause(); } catch {} });
+    set("seekbackward", (details) => { msSeekBy(-((details && details.seekOffset) || 15)); });
+    set("seekforward", (details) => { msSeekBy((details && details.seekOffset) || 15); });
+    set("seekto", (details) => {
+      if (!details || !Number.isFinite(details.seekTime)) return;
+      if (details.fastSeek && typeof player.fastSeek === "function") {
+        try { player.fastSeek(details.seekTime); } catch { try { player.currentTime = details.seekTime; } catch {} }
+      } else {
+        try { player.currentTime = details.seekTime; } catch {}
+      }
+      updateMsPosition(true);
+    });
+    set("stop", () => { try { player.pause(); } catch {} });
+  }
+
+  setupMediaSession();
+  player.addEventListener("loadedmetadata", () => { updateMediaSessionMetadata(); updateMsPosition(true); });
+  player.addEventListener("play", () => { updateMediaSessionMetadata(); setMsPlaybackState("playing"); updateMsPosition(true); });
+  player.addEventListener("playing", () => setMsPlaybackState("playing"));
+  player.addEventListener("pause", () => { if (!player.ended) setMsPlaybackState("paused"); updateMsPosition(true); });
+  player.addEventListener("ended", () => setMsPlaybackState("none"));
+  player.addEventListener("seeked", () => updateMsPosition(true));
+  player.addEventListener("ratechange", () => updateMsPosition(true));
+  player.addEventListener("timeupdate", () => updateMsPosition(false));
 
   // ===== EVENTS =====
   document.querySelectorAll(".tab").forEach((t) => {

@@ -525,3 +525,15 @@ body.tv-mode {
   border-radius: 999px;
   padding: 1px 8px;
 }
+
+.btn-pip {
+  background: rgba(168, 85, 247, 0.16);
+  border-color: rgba(168, 85, 247, 0.42);
+  color: #f3e8ff;
+}
+.btn-pip.active {
+  background: linear-gradient(135deg, #a855f7, #6366f1);
+  border-color: transparent;
+  color: #fff;
+  box-shadow: 0 0 0 2px rgba(168, 85, 247, 0.35);
+}
